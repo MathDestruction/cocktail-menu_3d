@@ -5,9 +5,15 @@ const MIN_SERVINGS = 1;
 const MAX_SERVINGS = 12;
 const SUBDIVISIONS = 4; // 1 major tick + 3 fine subdivisions per drink
 
-export default function ServingWheel({ servings, onChangeServings, servingVolumeMl }) {
+export default function ServingWheel({
+  servings,
+  onChangeServings,
+  servingVolumeMl,
+  receded = false,
+}) {
   // Continuous floating-point dial position for buttery-smooth thumb dragging
   const [dialPos, setDialPos] = useState(servings);
+  const [isScrubbing, setIsScrubbing] = useState(false);
   const isDraggingRef = useRef(false);
   const dragStartXRef = useRef(0);
   const dragStartValRef = useRef(servings);
@@ -24,6 +30,7 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
   const handlePointerDown = (e) => {
     e.stopPropagation();
     isDraggingRef.current = true;
+    setIsScrubbing(true);
     dragStartXRef.current = e.clientX;
     dragStartValRef.current = dialPos;
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -33,8 +40,6 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
     if (!isDraggingRef.current) return;
     e.stopPropagation();
     const dx = e.clientX - dragStartXRef.current;
-    // Dragging thumb right sweeps ruler right (or natural scrub: drag right increases / drag dial)
-    // Natural dial feel: dragging right increases count smoothly (26px per drink)
     const rawNext = clamp(dragStartValRef.current + dx / 26);
     setDialPos(rawNext);
     const snapped = Math.round(rawNext);
@@ -47,6 +52,7 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
     if (!isDraggingRef.current) return;
     e.stopPropagation();
     isDraggingRef.current = false;
+    setIsScrubbing(false);
     const snapped = clamp(Math.round(dialPos));
     setDialPos(snapped);
     onChangeServings(snapped);
@@ -66,7 +72,7 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
   const cx = svgW / 2;
   const cy = 228;
   const radius = 212;
-  const degPerDrink = 6.2; // angular spacing per integer serving
+  const degPerDrink = 6.2;
   const maxVisibleDeg = 20.5;
 
   const totalTicks = (MAX_SERVINGS - MIN_SERVINGS) * SUBDIVISIONS;
@@ -79,11 +85,12 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
 
     if (Math.abs(angleDeg) > maxVisibleDeg) continue;
 
-    const isInBounds = tickValue >= MIN_SERVINGS - 0.01 && tickValue <= MAX_SERVINGS + 0.01;
-    const isMajor = ((t % SUBDIVISIONS) + SUBDIVISIONS) % SUBDIVISIONS === 0 && isInBounds;
+    const isInBounds =
+      tickValue >= MIN_SERVINGS - 0.01 && tickValue <= MAX_SERVINGS + 0.01;
+    const isMajor =
+      ((t % SUBDIVISIONS) + SUBDIVISIONS) % SUBDIVISIONS === 0 && isInBounds;
     const angleRad = (angleDeg * Math.PI) / 180;
 
-    // Proximity to top-dead-center apex (0..1)
     const centerFocus = Math.max(0, 1 - Math.abs(angleDeg) / maxVisibleDeg);
     const isCurrentApex = Math.abs(offsetDrinks) < 0.14 && isMajor;
 
@@ -96,7 +103,13 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
     const x2 = cx + Math.sin(angleRad) * rOuter;
     const y2 = cy - Math.cos(angleRad) * rOuter;
 
-    const baseAlpha = !isInBounds ? 0.1 : isCurrentApex ? 1 : isMajor ? 0.62 : 0.28;
+    const baseAlpha = !isInBounds
+      ? 0.1
+      : isCurrentApex
+        ? 1
+        : isMajor
+          ? 0.62
+          : 0.28;
     const opacity = baseAlpha * Math.pow(centerFocus, 0.85);
 
     ticks.push({
@@ -105,27 +118,31 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
       y1,
       x2,
       y2,
-      strokeWidth: isCurrentApex ? 2.1 : isMajor ? 1.45 : 1.0,
+      strokeWidth: isCurrentApex ? 2.2 : isMajor ? 1.45 : 1.0,
       opacity,
       isCurrentApex,
     });
   }
 
-  // Subtle base guide arc path
   const arcSpanRad = (maxVisibleDeg * Math.PI) / 180;
   const arcStartX = cx - Math.sin(arcSpanRad) * (radius - 6);
   const arcStartY = cy - Math.cos(arcSpanRad) * (radius - 6);
   const arcEndX = cx + Math.sin(arcSpanRad) * (radius - 6);
   const arcEndY = cy - Math.cos(arcSpanRad) * (radius - 6);
-  const guideArcPath = `M ${arcStartX.toFixed(2)} ${arcStartY.toFixed(2)} A ${radius - 6} ${
-    radius - 6
-  } 0 0 1 ${arcEndX.toFixed(2)} ${arcEndY.toFixed(2)}`;
+  const guideArcPath = `M ${arcStartX.toFixed(2)} ${arcStartY.toFixed(
+    2
+  )} A ${radius - 6} ${radius - 6} 0 0 1 ${arcEndX.toFixed(2)} ${arcEndY.toFixed(
+    2
+  )}`;
 
   const totalMl = servings * servingVolumeMl;
 
   return (
     <div
-      className="serving-dial-zone"
+      className={`serving-dial-zone ${isScrubbing ? 'scrubbing' : ''} ${
+        receded ? 'receded' : ''
+      }`}
+      onClick={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
       onTouchMove={(e) => e.stopPropagation()}
     >
@@ -158,7 +175,10 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
           aria-valuemin={MIN_SERVINGS}
           aria-valuemax={MAX_SERVINGS}
           aria-valuenow={servings}
-          aria-label="Curved serving dial — drag thumb left or right"
+          aria-valuetext={`${servings} ${
+            servings === 1 ? 'drink' : 'drinks'
+          }, ${totalMl} milliliters`}
+          aria-label="Serving batch dial"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -190,16 +210,14 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
               </linearGradient>
             </defs>
 
-            {/* Hairline thumb-curve track */}
             <path
               d={guideArcPath}
               fill="none"
               stroke="url(#arcFadeGrad)"
-              strokeOpacity="0.16"
+              strokeOpacity="0.18"
               strokeWidth="1"
             />
 
-            {/* Radial incremental ticks along the thumb curve */}
             {ticks.map((tk) => (
               <line
                 key={tk.key}
@@ -214,8 +232,12 @@ export default function ServingWheel({ servings, onChangeServings, servingVolume
               />
             ))}
 
-            {/* Crisp center apex dot right above the active tick */}
-            <circle cx={cx} cy={5.5} r={1.8} fill="var(--accent-color)" />
+            <circle
+              cx={cx}
+              cy={5.5}
+              r={isScrubbing ? 2.4 : 1.9}
+              fill="var(--accent-color)"
+            />
           </svg>
         </div>
 

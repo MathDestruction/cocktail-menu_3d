@@ -1,6 +1,7 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Center, Environment, Lightformer, useGLTF } from '@react-three/drei';
+import { ChevronLeft, ChevronRight, MoveHorizontal } from 'lucide-react';
 import * as THREE from 'three';
 import {
   EmeraldMojitoModel,
@@ -34,23 +35,37 @@ function CustomGLBModel({ url }) {
 
 /**
  * Full-Clip-Space Studio Cyclorama + Tabletop Shadow & Caustic Shader.
- * Covers 100% of the WebGL canvas in NDC space (zero plane clipping edges!)
- * and feeds Three.js's `transmission` FBO with the nuanced studio lighting,
- * sunlit tabletop pool, directional contact shadow, and ruby/emerald caustic glow.
+ * Covers 100% of the WebGL canvas in NDC space and smoothly cross-fades
+ * between cocktail studio palettes without recreating the shader.
  */
 function StudioCyclorama({ theme }) {
+  const initializedRef = useRef(false);
+  const targetColors = useMemo(
+    () => ({
+      wallDark: new THREE.Color(),
+      wallWarm: new THREE.Color(),
+      keyBloom: new THREE.Color(),
+      tableLit: new THREE.Color(),
+      tableShadow: new THREE.Color(),
+      bodyUpper: new THREE.Color(),
+      causticGlow: new THREE.Color(),
+    }),
+    []
+  );
+
   const material = useMemo(() => {
     return new THREE.ShaderMaterial({
       toneMapped: false,
       depthWrite: false,
       depthTest: false,
       uniforms: {
-        uWallDark: { value: new THREE.Color(theme.cycloWallDark) },
-        uWallWarm: { value: new THREE.Color(theme.cycloWallWarm) },
-        uKeyBloom: { value: new THREE.Color(theme.cycloKeyBloom) },
-        uTableLit: { value: new THREE.Color(theme.cycloTableLit) },
-        uTableShadow: { value: new THREE.Color(theme.cycloTableShadow) },
-        uCausticGlow: { value: new THREE.Color(theme.causticGlow) },
+        uWallDark: { value: new THREE.Color('#5e180f') },
+        uWallWarm: { value: new THREE.Color('#963826') },
+        uKeyBloom: { value: new THREE.Color('#cfa08e') },
+        uTableLit: { value: new THREE.Color('#d4c2b6') },
+        uTableShadow: { value: new THREE.Color('#5e3c31') },
+        uBodyUpper: { value: new THREE.Color('#2b1510') },
+        uCausticGlow: { value: new THREE.Color('#e0310e') },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -65,6 +80,7 @@ function StudioCyclorama({ theme }) {
         uniform vec3 uKeyBloom;
         uniform vec3 uTableLit;
         uniform vec3 uTableShadow;
+        uniform vec3 uBodyUpper;
         uniform vec3 uCausticGlow;
 
         varying vec2 vUv;
@@ -74,24 +90,23 @@ function StudioCyclorama({ theme }) {
         }
 
         void main() {
-          // vUv.y: 1.0 = top of viewport, 0.0 = bottom of 44% hero stage (right at filter tags)
           float y = vUv.y;
-          float x = vUv.x;
 
           // Rich warm studio wall falloff from top-right dark crimson/mocha/jade into warm sienna
-          vec3 wall = mix(uWallDark, uWallWarm, smoothstep(0.95, 0.44, y));
+          vec3 wall = mix(uWallDark, uWallWarm, smoothstep(0.96, 0.44, y));
 
-          // Diagonal studio softbox keylight bloom entering from upper-left (matching reference!)
-          float leftKey = exp(-pow(length((vUv - vec2(0.14, 0.56)) * vec2(1.05, 1.35)), 2.0) * 2.1);
-          wall = mix(wall, uKeyBloom, leftKey * 0.72);
+          // Diagonal studio softbox keylight bloom entering from upper-left
+          float leftKey = exp(-pow(length((vUv - vec2(0.16, 0.58)) * vec2(1.05, 1.35)), 2.0) * 2.1);
+          wall = mix(wall, uKeyBloom, leftKey * 0.68);
 
-          // Smooth curved studio cove into the sunlit matte tabletop around & under the glass base
-          float coveBlend = smoothstep(0.46, 0.14, y);
-          vec3 tableTone = mix(uTableLit * 0.88, uTableLit, smoothstep(0.88, 0.16, x));
-          vec3 col = mix(wall, tableTone, coveBlend);
+          // Focused studio tabletop light pool centered beneath the crystal glass (vignetted horizontally)
+          float coveBlend = smoothstep(0.45, 0.19, y);
+          float tableSpot = exp(-pow(length((vUv - vec2(0.46, 0.25)) * vec2(1.35, 3.1)), 2.0) * 1.15);
+          vec3 tableSurface = mix(uTableShadow * 0.85, uTableLit, clamp(tableSpot * 0.95 + 0.12, 0.0, 1.0));
+          vec3 col = mix(wall, tableSurface, coveBlend);
 
           // Soft directional shadow cast down-right from glass base (center at y ≈ 0.22)
-          vec2 shadowCenter = vec2(0.56, 0.205);
+          vec2 shadowCenter = vec2(0.56, 0.21);
           float shadowDist = length((vUv - shadowCenter) * vec2(2.35, 6.2));
           float dirShadow = exp(-shadowDist * shadowDist * 1.55);
 
@@ -100,33 +115,44 @@ function StudioCyclorama({ theme }) {
           float contactDist = length((vUv - contactCenter) * vec2(3.5, 11.5));
           float contactAo = exp(-contactDist * contactDist * 2.4);
 
-          col = mix(col, uTableShadow * 0.72, dirShadow * 0.68);
-          col = mix(col, uTableShadow * 0.30, contactAo * 0.84);
+          col = mix(col, uTableShadow * 0.64, dirShadow * 0.72);
+          col = mix(col, uBodyUpper * 0.78, contactAo * 0.88);
 
           // Subtle colored liquid caustic light refracted through glass onto the right-front shadow
-          vec2 causticPos = vec2(0.535, 0.20);
+          vec2 causticPos = vec2(0.535, 0.205);
           float causticDist = length((vUv - causticPos) * vec2(4.2, 12.0));
-          col += uCausticGlow * exp(-causticDist * causticDist * 2.6) * 0.13;
+          col += uCausticGlow * exp(-causticDist * causticDist * 2.6) * 0.16;
 
-          // Bottom edge transition matching the CSS horizon behind the filter tags
-          float bottomFade = smoothstep(0.16, 0.0, y);
-          col = mix(col, mix(uTableLit, uTableShadow, 0.52), bottomFade * 0.62);
+          // Foreground vignette smoothly meeting the rich dark editorial menu card
+          float foregroundVignette = smoothstep(0.22, 0.01, y);
+          col = mix(col, uBodyUpper, foregroundVignette);
 
           col += dither(gl_FragCoord.xy) / 255.0;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
-  }, [theme]);
+  }, []);
 
   useFrame((_, delta) => {
-    const t = Math.min(1, delta * 8);
-    material.uniforms.uWallDark.value.lerp(new THREE.Color(theme.cycloWallDark), t);
-    material.uniforms.uWallWarm.value.lerp(new THREE.Color(theme.cycloWallWarm), t);
-    material.uniforms.uKeyBloom.value.lerp(new THREE.Color(theme.cycloKeyBloom), t);
-    material.uniforms.uTableLit.value.lerp(new THREE.Color(theme.cycloTableLit), t);
-    material.uniforms.uTableShadow.value.lerp(new THREE.Color(theme.cycloTableShadow), t);
-    material.uniforms.uCausticGlow.value.lerp(new THREE.Color(theme.causticGlow), t);
+    targetColors.wallDark.set(theme.cycloWallDark);
+    targetColors.wallWarm.set(theme.cycloWallWarm);
+    targetColors.keyBloom.set(theme.cycloKeyBloom);
+    targetColors.tableLit.set(theme.cycloTableLit);
+    targetColors.tableShadow.set(theme.cycloTableShadow);
+    targetColors.bodyUpper.set(theme.cycloBodyUpper);
+    targetColors.causticGlow.set(theme.causticGlow);
+
+    const t = initializedRef.current ? Math.min(1, delta * 8) : 1;
+    initializedRef.current = true;
+
+    material.uniforms.uWallDark.value.lerp(targetColors.wallDark, t);
+    material.uniforms.uWallWarm.value.lerp(targetColors.wallWarm, t);
+    material.uniforms.uKeyBloom.value.lerp(targetColors.keyBloom, t);
+    material.uniforms.uTableLit.value.lerp(targetColors.tableLit, t);
+    material.uniforms.uTableShadow.value.lerp(targetColors.tableShadow, t);
+    material.uniforms.uBodyUpper.value.lerp(targetColors.bodyUpper, t);
+    material.uniforms.uCausticGlow.value.lerp(targetColors.causticGlow, t);
   });
 
   return (
@@ -138,12 +164,28 @@ function StudioCyclorama({ theme }) {
 
 /**
  * Interactive turntable controller: slow continuous idle rotation + tactile
- * tap-and-drag spin/tilt with momentum, framed to match the reference composition.
+ * tap-and-drag spin/tilt with momentum and smooth entrance settle on switch.
  */
-function InteractiveCocktailRig({ cocktail, customModelUrl }) {
+function InteractiveCocktailRig({
+  cocktail,
+  customModelUrl,
+  slideDirection,
+  onFirstInteract,
+}) {
   const groupRef = useRef(null);
-  const scaleRef = useRef(0.6);
+  const scaleRef = useRef(0.62);
   const { gl } = useThree();
+  const reducedMotionRef = useRef(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    reducedMotionRef.current = !!mq?.matches;
+    const onChange = (e) => {
+      reducedMotionRef.current = e.matches;
+    };
+    mq?.addEventListener?.('change', onChange);
+    return () => mq?.removeEventListener?.('change', onChange);
+  }, []);
 
   const dragRef = useRef({
     isDragging: false,
@@ -155,10 +197,11 @@ function InteractiveCocktailRig({ cocktail, customModelUrl }) {
   });
 
   useEffect(() => {
-    scaleRef.current = 0.58;
-    dragRef.current.rotY = -0.45;
-    dragRef.current.velY = 0.24;
-  }, [cocktail.id, customModelUrl]);
+    scaleRef.current = reducedMotionRef.current ? 0.66 : 0.59;
+    const spinImpulse = slideDirection === 'prev' ? -1.4 : 1.4;
+    dragRef.current.rotY = -0.45 - spinImpulse * 0.16;
+    dragRef.current.velY = reducedMotionRef.current ? 0 : spinImpulse;
+  }, [cocktail.id, customModelUrl, slideDirection]);
 
   useEffect(() => {
     const dom = gl.domElement;
@@ -174,6 +217,9 @@ function InteractiveCocktailRig({ cocktail, customModelUrl }) {
       if (!dragRef.current.isDragging) return;
       const dx = e.clientX - dragRef.current.lastX;
       const dy = e.clientY - dragRef.current.lastY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+        onFirstInteract?.();
+      }
       dragRef.current.lastX = e.clientX;
       dragRef.current.lastY = e.clientY;
 
@@ -200,14 +246,15 @@ function InteractiveCocktailRig({ cocktail, customModelUrl }) {
       dom.removeEventListener('pointerup', onUp);
       dom.removeEventListener('pointercancel', onUp);
     };
-  }, [gl]);
+  }, [gl, onFirstInteract]);
 
   useFrame((state, delta) => {
     if (!groupRef.current) return;
     const d = dragRef.current;
+    const idleSpeed = reducedMotionRef.current ? 0 : 0.24;
 
     if (!d.isDragging) {
-      d.velY = THREE.MathUtils.lerp(d.velY, 0.26, Math.min(1, delta * 3.2));
+      d.velY = THREE.MathUtils.lerp(d.velY, idleSpeed, Math.min(1, delta * 3.6));
       d.rotY += d.velY * delta;
       d.rotX = THREE.MathUtils.lerp(d.rotX, 0, Math.min(1, delta * 5.5));
     }
@@ -215,14 +262,15 @@ function InteractiveCocktailRig({ cocktail, customModelUrl }) {
     scaleRef.current = THREE.MathUtils.lerp(
       scaleRef.current,
       0.66,
-      Math.min(1, delta * 8.5)
+      Math.min(1, delta * 9.0)
     );
 
     groupRef.current.scale.setScalar(scaleRef.current);
     groupRef.current.rotation.y = d.rotY;
     groupRef.current.rotation.x = d.rotX;
-    groupRef.current.position.y =
-      Math.sin(state.clock.elapsedTime * 1.3) * 0.01 - 0.08;
+    groupRef.current.position.y = reducedMotionRef.current
+      ? -0.08
+      : Math.sin(state.clock.elapsedTime * 1.3) * 0.009 - 0.08;
   });
 
   const activeModelUrl = customModelUrl || cocktail.modelUrl;
@@ -264,7 +312,6 @@ function StudioBeverageLighting({ theme }) {
       />
 
       <Environment resolution={256}>
-        {/* Crisp left studio vertical stripbox (signature left crystal rim highlight!) */}
         <Lightformer
           form="rect"
           intensity={3.8}
@@ -273,7 +320,6 @@ function StudioBeverageLighting({ theme }) {
           rotation={[0, Math.PI / 2.8, 0]}
           scale={[0.75, 5.8, 1]}
         />
-        {/* Warm right studio vertical stripbox */}
         <Lightformer
           form="rect"
           intensity={2.1}
@@ -282,7 +328,6 @@ function StudioBeverageLighting({ theme }) {
           rotation={[0, -Math.PI / 2.6, 0]}
           scale={[0.85, 5.2, 1]}
         />
-        {/* Soft high-rear kicker for ice top bevels (placed at z = -2.8 to avoid flat base reflection) */}
         <Lightformer
           form="rect"
           intensity={1.6}
@@ -291,7 +336,6 @@ function StudioBeverageLighting({ theme }) {
           rotation={[Math.PI / 3, 0, 0]}
           scale={[3.8, 2.2, 1]}
         />
-        {/* Warm rear liquid glow disc */}
         <Lightformer
           form="circle"
           intensity={2.4}
@@ -304,7 +348,25 @@ function StudioBeverageLighting({ theme }) {
   );
 }
 
-export default function CocktailStage3D({ cocktail, customModelUrl }) {
+export default function CocktailStage3D({
+  cocktail,
+  customModelUrl,
+  slideDirection = 'next',
+  paused = false,
+  onPrevDrink,
+  onNextDrink,
+  prevDrinkName,
+  nextDrinkName,
+}) {
+  const [hasSpun, setHasSpun] = useState(false);
+
+  const handleFirstInteract = useMemo(
+    () => () => {
+      setHasSpun(true);
+    },
+    []
+  );
+
   return (
     <section
       className="hero-stage-wrapper"
@@ -312,7 +374,8 @@ export default function CocktailStage3D({ cocktail, customModelUrl }) {
     >
       <div id="cocktail-3d-canvas" className="hero-canvas-container">
         <Canvas
-          dpr={[1, 2]}
+          frameloop={paused ? 'demand' : 'always'}
+          dpr={[1, 1.75]}
           camera={{ position: [0, 1.48, 4.55], fov: 30 }}
           onCreated={({ camera }) => {
             camera.lookAt(0, -0.06, 0);
@@ -330,8 +393,42 @@ export default function CocktailStage3D({ cocktail, customModelUrl }) {
           <InteractiveCocktailRig
             cocktail={cocktail}
             customModelUrl={customModelUrl}
+            slideDirection={slideDirection}
+            onFirstInteract={handleFirstInteract}
           />
         </Canvas>
+      </div>
+
+      {/* Flanking Prev / Next Cocktail Controls for Clear Discoverability */}
+      <button
+        id="prev-drink-stage-btn"
+        type="button"
+        className="stage-nav-chevron prev"
+        onClick={onPrevDrink}
+        aria-label={`Previous cocktail: ${prevDrinkName}`}
+        title={`Previous: ${prevDrinkName}`}
+      >
+        <ChevronLeft size={18} strokeWidth={2.0} />
+      </button>
+
+      <button
+        id="next-drink-stage-btn"
+        type="button"
+        className="stage-nav-chevron next"
+        onClick={onNextDrink}
+        aria-label={`Next cocktail: ${nextDrinkName}`}
+        title={`Next: ${nextDrinkName}`}
+      >
+        <ChevronRight size={18} strokeWidth={2.0} />
+      </button>
+
+      {/* Subtle 360° Spin Cue — dismisses automatically on first touch/drag */}
+      <div
+        className={`stage-spin-hint ${hasSpun ? 'hidden' : ''}`}
+        aria-hidden="true"
+      >
+        <MoveHorizontal size={11} strokeWidth={2.1} />
+        <span>Drag to inspect</span>
       </div>
     </section>
   );

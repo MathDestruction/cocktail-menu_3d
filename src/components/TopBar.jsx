@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import {
-  ChevronLeft,
+  Bookmark,
   MoreHorizontal,
   RotateCcw,
   Share,
@@ -11,52 +11,62 @@ export default function TopBar({
   cocktails,
   activeIndex,
   onSelectIndex,
-  onPrevDrink,
   onShare,
+  menuOpen,
+  onToggleMenu,
+  onCloseMenu,
+  savedDrinks,
   hasCustomModel,
   onUploadGlb,
   onResetGlb,
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const fileInputRef = useRef(null);
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (file) {
       onUploadGlb(file);
-      setMenuOpen(false);
+      onCloseMenu();
     }
     e.target.value = '';
   };
 
+  const savedList = cocktails
+    .map((c, idx) => ({ cocktail: c, idx }))
+    .filter(({ cocktail }) => !!savedDrinks[cocktail.id]);
+
   return (
     <>
-      <header className="top-chrome">
+      <header className="top-chrome" onClick={(e) => e.stopPropagation()}>
+        {/* Curated Brand Mark + Live Menu Index */}
         <div className="top-chrome-group">
-          <button
-            id="top-back-cycle-btn"
-            type="button"
-            className="icon-circle-btn"
-            onClick={onPrevDrink}
-            aria-label="Previous drink"
-          >
-            <ChevronLeft size={19} strokeWidth={2.1} />
-          </button>
+          <div className="brand-pill" aria-label={`Vesper menu, drink ${activeIndex + 1} of ${cocktails.length}`}>
+            <span className="brand-wordmark">VESPER</span>
+            <span className="brand-index-sep" aria-hidden="true">·</span>
+            <span className="brand-index">
+              0{activeIndex + 1}/0{cocktails.length}
+            </span>
+          </div>
         </div>
 
-        {/* Ultra-minimal borderless active cocktail dots */}
-        <nav className="drink-pagination-dots" aria-label="Cocktail selector">
-          {cocktails.map((drink, idx) => (
-            <button
-              key={drink.id}
-              id={`drink-dot-${drink.id}`}
-              type="button"
-              className={`pagination-dot ${idx === activeIndex ? 'active' : ''}`}
-              onClick={() => onSelectIndex(idx)}
-              aria-label={`View ${drink.name}`}
-              aria-current={idx === activeIndex ? 'true' : undefined}
-            />
-          ))}
+        {/* Accessible, Thumb-Friendly Cocktail Pagination Switcher */}
+        <nav className="drink-pagination-bar" aria-label="Cocktail selector">
+          {cocktails.map((drink, idx) => {
+            const isActive = idx === activeIndex;
+            return (
+              <button
+                key={drink.id}
+                id={`drink-dot-${drink.id}`}
+                type="button"
+                className={`pagination-hit-btn ${isActive ? 'active' : ''}`}
+                onClick={() => onSelectIndex(idx)}
+                aria-label={`View ${drink.name}`}
+                aria-current={isActive ? 'true' : undefined}
+              >
+                <span className="pagination-pill-indicator" />
+              </button>
+            );
+          })}
         </nav>
 
         <div className="top-chrome-group">
@@ -72,18 +82,50 @@ export default function TopBar({
           <button
             id="more-options-btn"
             type="button"
-            className="icon-circle-btn"
-            onClick={() => setMenuOpen((prev) => !prev)}
-            aria-label="3D model and menu options"
+            className={`icon-circle-btn ${menuOpen ? 'active-btn' : ''}`}
+            onClick={onToggleMenu}
+            aria-label="My Bar and 3D model options"
             aria-expanded={menuOpen}
           >
             <MoreHorizontal size={18} strokeWidth={2.1} />
+            {savedList.length > 0 && (
+              <span className="saved-count-dot" aria-hidden="true" />
+            )}
           </button>
         </div>
       </header>
 
       {menuOpen && (
-        <div className="top-dropdown-menu" role="menu">
+        <div
+          className="top-dropdown-menu"
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {savedList.length > 0 && (
+            <div className="dropdown-saved-section">
+              <div className="dropdown-section-title">
+                <Bookmark size={11} fill="currentColor" />
+                <span>My Bar ({savedList.length})</span>
+              </div>
+              {savedList.map(({ cocktail: item, idx }) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`dropdown-item saved-jump ${
+                    idx === activeIndex ? 'current' : ''
+                  }`}
+                  onClick={() => {
+                    onSelectIndex(idx);
+                    onCloseMenu();
+                  }}
+                >
+                  <span>{item.name}</span>
+                  <span className="dropdown-saved-meta">{item.specs.abv}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           <button
             id="upload-custom-glb-btn"
             type="button"
@@ -101,17 +143,17 @@ export default function TopBar({
               className="dropdown-item"
               onClick={() => {
                 onResetGlb();
-                setMenuOpen(false);
+                onCloseMenu();
               }}
             >
               <RotateCcw size={15} />
-              <span>Restore procedural 3D model</span>
+              <span>Restore procedural 3D glass</span>
             </button>
           )}
 
           <p className="dropdown-hint">
-            Swipe left or right across the menu to switch drinks, or drop{' '}
-            <code>.glb</code> files into <code>public/models/</code>.
+            Swipe or use stage arrows to browse drinks. Drop <code>.glb</code>{' '}
+            models into <code>public/models/</code>.
           </p>
         </div>
       )}

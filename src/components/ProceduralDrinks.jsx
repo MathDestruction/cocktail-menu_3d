@@ -93,9 +93,9 @@ function RefractiveCrystalMaterial({
       transmission={0.94}
       ior={1.49}
       thickness={thickness}
-      roughness={0.035}
+      roughness={0.032}
       metalness={0}
-      dispersion={0.22}
+      dispersion={0.1}
       reflectivity={0.95}
       clearcoat={clearcoat}
       clearcoatRoughness={0.025}
@@ -322,45 +322,71 @@ export function NegroniModel() {
     ];
     const liquidGeometry = new THREE.LatheGeometry(lPoints, 72);
 
-    // Sculpted orange peel tucked cleanly inside upper-left glass rim (matching reference photo!)
+    // Sculpted twist-free tapered orange zest ribbon tucked inside the crystal rim
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.62, 0.08, 0.12),
-      new THREE.Vector3(-0.74, 0.38, 0.16),
-      new THREE.Vector3(-0.78, 0.66, 0.18),
-      new THREE.Vector3(-0.67, 0.90, 0.16),
-      new THREE.Vector3(-0.52, 0.78, 0.24),
+      new THREE.Vector3(-0.62, 0.06, 0.14),
+      new THREE.Vector3(-0.75, 0.4, 0.18),
+      new THREE.Vector3(-0.79, 0.7, 0.2),
+      new THREE.Vector3(-0.69, 0.89, 0.22),
+      new THREE.Vector3(-0.54, 0.83, 0.29),
     ]);
 
-    const zestShape = new THREE.Shape();
-    const w = 0.21;
-    const t = 0.022;
-    zestShape.moveTo(-w, -t);
-    zestShape.quadraticCurveTo(0, -t * 1.4, w, -t);
-    zestShape.lineTo(w, t * 0.4);
-    zestShape.quadraticCurveTo(0, 0, -w, t * 0.4);
-    zestShape.closePath();
+    const buildPeelShell = (radialOffset, halfThickness, widthScale) => {
+      const steps = 44;
+      const crossPts = 7;
+      const positions = [];
+      const indices = [];
 
-    const peelGeometry = new THREE.ExtrudeGeometry(zestShape, {
-      steps: 44,
-      bevelEnabled: true,
-      bevelThickness: 0.007,
-      bevelSize: 0.007,
-      bevelSegments: 3,
-      extrudePath: curve,
-    });
+      for (let s = 0; s <= steps; s++) {
+        const u = s / steps;
+        const pt = curve.getPointAt(u);
+        const tangent = curve.getTangentAt(u).normalize();
+        const radialOut = new THREE.Vector3(pt.x, 0.22, pt.z).normalize().negate();
+        // Ensure outward normal points toward glass wall / exterior smoothly without Frenet flip
+        const outward = new THREE.Vector3(pt.x, 0.18, pt.z).normalize();
+        const side = new THREE.Vector3().crossVectors(tangent, outward).normalize();
+        const normal = new THREE.Vector3().crossVectors(side, tangent).normalize();
+        void radialOut;
 
-    const pithShape = new THREE.Shape();
-    pithShape.moveTo(-w * 0.92, 0);
-    pithShape.lineTo(w * 0.92, 0);
-    pithShape.lineTo(w * 0.92, t * 0.85);
-    pithShape.lineTo(-w * 0.92, t * 0.85);
-    pithShape.closePath();
+        // Parings-knife tapered width at both ends
+        const taper = 0.38 + 0.62 * Math.sin(Math.PI * Math.pow(u, 0.85));
+        const halfW = 0.155 * widthScale * taper;
 
-    const pithGeometry = new THREE.ExtrudeGeometry(pithShape, {
-      steps: 40,
-      bevelEnabled: false,
-      extrudePath: curve,
-    });
+        for (let c = 0; c <= crossPts; c++) {
+          const ang = (c / crossPts) * Math.PI * 2;
+          const across = Math.cos(ang) * halfW;
+          const thick = Math.sin(ang) * halfThickness + radialOffset;
+          // Gentle natural cup curve across zest width
+          const cup = (1 - Math.cos(ang) * Math.cos(ang)) * 0.012;
+          const v = pt
+            .clone()
+            .addScaledVector(side, across)
+            .addScaledVector(normal, thick - cup);
+          positions.push(v.x, v.y, v.z);
+        }
+      }
+
+      const ring = crossPts + 1;
+      for (let s = 0; s < steps; s++) {
+        for (let c = 0; c < crossPts; c++) {
+          const a = s * ring + c;
+          const b = (s + 1) * ring + c;
+          const d = s * ring + (c + 1);
+          const e = (s + 1) * ring + (c + 1);
+          indices.push(a, b, d);
+          indices.push(b, e, d);
+        }
+      }
+
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      g.setIndex(indices);
+      g.computeVertexNormals();
+      return g;
+    };
+
+    const peelGeometry = buildPeelShell(0.006, 0.013, 1.0);
+    const pithGeometry = buildPeelShell(-0.006, 0.007, 0.86);
 
     return {
       glassGeo: glassGeometry,
@@ -409,19 +435,19 @@ export function NegroniModel() {
         </RoundedBox>
       </group>
 
-      {/* Sculpted Tangerine-Orange Peel Zest */}
+      {/* Sculpted Tangerine-Orange Peel Zest with Essential Oil Sheen */}
       <mesh geometry={peelGeo}>
         <meshPhysicalMaterial
-          color="#ff8c14"
-          emissive="#6e2300"
-          emissiveIntensity={0.26}
-          roughness={0.32}
-          clearcoat={0.5}
-          clearcoatRoughness={0.22}
+          color="#f26b0a"
+          emissive="#5c1b00"
+          emissiveIntensity={0.22}
+          roughness={0.26}
+          clearcoat={0.68}
+          clearcoatRoughness={0.18}
         />
       </mesh>
       <mesh geometry={pithGeo}>
-        <meshStandardMaterial color="#ffd699" roughness={0.62} />
+        <meshStandardMaterial color="#e09a52" roughness={0.68} />
       </mesh>
 
       {/* Outer Fluted Cut-Crystal Rocks Glass */}
@@ -453,11 +479,11 @@ export function NegroniModel() {
  */
 export function EspressoMartiniModel() {
   const espressoLiquidMat = useVolumetricLiquidMaterial({
-    deepColor: '#070200',
-    midColor: '#1f0b03',
-    coreGlowColor: '#6e2c0b',
-    surfaceDeepColor: '#140702',
-    meniscusColor: '#a86e3e',
+    deepColor: '#050100',
+    midColor: '#1a0802',
+    coreGlowColor: '#5c2107',
+    surfaceDeepColor: '#120501',
+    meniscusColor: '#8f5529',
     peelStrength: 0.0,
     iceShadowStrength: 0.0,
     fluteRipple: 0.0,
@@ -480,23 +506,24 @@ export function EspressoMartiniModel() {
     ];
     const coupeGeometry = createCrystalGlassGeometry(cPoints, 112, null);
 
-    // Rich dark espresso body filling 96% of coupe bowl width
+    // Deep dark-roast espresso body filling 84% of coupe bowl depth
     const ePoints = [
       new THREE.Vector2(0.0, 0.07),
       new THREE.Vector2(0.16, 0.085),
-      new THREE.Vector2(0.735, 0.275),
-      new THREE.Vector2(1.065, 0.535),
-      new THREE.Vector2(0.0, 0.535),
+      new THREE.Vector2(0.74, 0.275),
+      new THREE.Vector2(1.068, 0.55),
+      new THREE.Vector2(1.106, 0.622),
+      new THREE.Vector2(0.0, 0.622),
     ];
     const espressoGeometry = new THREE.LatheGeometry(ePoints, 72);
 
-    // Thick velvety hazelnut crema layer sitting atop the dark espresso
+    // Authentic 5mm silky hazelnut micro-foam crema cap atop the dark roast body
     const crPoints = [
-      new THREE.Vector2(0.0, 0.53),
-      new THREE.Vector2(1.065, 0.53),
-      new THREE.Vector2(1.125, 0.665),
-      new THREE.Vector2(1.09, 0.682),
-      new THREE.Vector2(0.0, 0.676),
+      new THREE.Vector2(0.0, 0.618),
+      new THREE.Vector2(1.104, 0.618),
+      new THREE.Vector2(1.124, 0.672),
+      new THREE.Vector2(1.09, 0.68),
+      new THREE.Vector2(0.0, 0.673),
     ];
     const cremaGeometry = new THREE.LatheGeometry(crPoints, 72);
 
@@ -521,22 +548,24 @@ export function EspressoMartiniModel() {
         void main() {
           vec3 N = normalize(vWorldNormal);
           float r = length(vLocalPos.xz);
+          float angle = atan(vLocalPos.z, vLocalPos.x);
 
-          vec3 centerCrema = vec3(0.84, 0.65, 0.45);
-          vec3 midCrema = vec3(0.73, 0.51, 0.31);
-          vec3 edgeRing = vec3(0.90, 0.75, 0.57);
+          vec3 centerCrema = vec3(0.76, 0.54, 0.33);
+          vec3 midCrema = vec3(0.64, 0.42, 0.24);
+          vec3 edgeRing = vec3(0.84, 0.67, 0.47);
 
-          float mottle = hash(floor(vLocalPos.xz * 95.0)) * 0.035;
-          vec3 col = mix(centerCrema, midCrema, smoothstep(0.15, 0.85, r));
-          col = mix(col, edgeRing, smoothstep(0.92, 1.11, r));
-          col += mottle;
+          float swirl = sin(r * 14.0 + angle * 2.0) * 0.025;
+          float mottle = hash(floor(vLocalPos.xz * 110.0)) * 0.028;
+          vec3 col = mix(centerCrema, midCrema, smoothstep(0.14, 0.86, r));
+          col = mix(col, edgeRing, smoothstep(0.95, 1.11, r));
+          col += swirl + mottle;
 
           float keyDiff = clamp(dot(N, normalize(vec3(-0.55, 0.78, 0.35))), 0.0, 1.0);
-          col *= (0.78 + 0.28 * keyDiff);
+          col *= (0.76 + 0.30 * keyDiff);
 
-          // Side foam gradient blending into dark espresso below
-          float sideDark = (1.0 - smoothstep(0.54, 0.65, vLocalPos.y)) * (1.0 - step(0.6, N.y));
-          col = mix(col, vec3(0.28, 0.13, 0.05), sideDark * 0.68);
+          // Crisp transition along thin crema collar into dark espresso underneath
+          float sideDark = (1.0 - smoothstep(0.618, 0.665, vLocalPos.y)) * (1.0 - step(0.65, N.y));
+          col = mix(col, vec3(0.16, 0.06, 0.02), sideDark * 0.86);
 
           gl_FragColor = vec4(col, 1.0);
         }
@@ -553,12 +582,12 @@ export function EspressoMartiniModel() {
 
   const beans = useMemo(() => {
     return [0, 1, 2].map((i) => {
-      const a = (i / 3) * Math.PI * 2 + 0.3;
-      const dist = 0.16;
+      const a = (i / 3) * Math.PI * 2 + 0.32;
+      const dist = 0.155;
       return {
         key: i,
-        position: [Math.cos(a) * dist, 0.684, Math.sin(a) * dist],
-        rotation: [0.04, -a + Math.PI / 2, 0.05],
+        position: [Math.cos(a) * dist, 0.676, Math.sin(a) * dist],
+        rotation: [0.03, -a + Math.PI / 2, 0.04],
       };
     });
   }, []);
@@ -618,15 +647,15 @@ export function EmeraldMojitoModel() {
   const bubblesRef = useRef([]);
 
   const mojitoLiquidMat = useVolumetricLiquidMaterial({
-    deepColor: '#052919',
-    midColor: '#1b8252',
-    coreGlowColor: '#7ef0b2',
-    surfaceDeepColor: '#0d4a2f',
-    meniscusColor: '#9effca',
-    peelTint: '#94e332',
-    peelStrength: 0.45,
-    iceShadowStrength: 0.75,
-    fluteRipple: 0.36,
+    deepColor: '#041c10',
+    midColor: '#195434',
+    coreGlowColor: '#c6f7be',
+    surfaceDeepColor: '#0b341e',
+    meniscusColor: '#d9ffe6',
+    peelTint: '#b9f249',
+    peelStrength: 0.65,
+    iceShadowStrength: 0.92,
+    fluteRipple: 0.58,
   });
 
   const { highballGeo, shamGeo, mojitoLiquidGeo, leafGeo } = useMemo(() => {

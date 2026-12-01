@@ -1,28 +1,38 @@
-import { useState } from 'react';
-import { ChevronDown, Info, MapPin } from 'lucide-react';
+import { ChevronDown, ChevronUp, Info, MapPin } from 'lucide-react';
 
-export default function SpecsAndVibes({ cocktail }) {
-  const [aboutExpanded, setAboutExpanded] = useState(false);
-  const [showMethodInfo, setShowMethodInfo] = useState(false);
-
+export default function SpecsAndVibes({
+  cocktail,
+  aboutExpanded,
+  onToggleAbout,
+  showMethodInfo,
+  onToggleMethod,
+  animClass,
+}) {
   return (
-    <div className="lower-editorial-stack">
-      {/* ABOUT Slot: visible top subtext that fades off near the bottom; expands UP when tapped */}
-      <div className="about-slot-wrapper">
+    <div className={`lower-editorial-stack ${animClass}`}>
+      {/* ABOUT Slot: clean two-line tasting summary + clear Story expand affordance */}
+      <div className="about-slot-wrapper" onClick={(e) => e.stopPropagation()}>
         <button
           id="about-expand-trigger"
           type="button"
           className="about-collapsed-trigger"
           style={{ visibility: aboutExpanded ? 'hidden' : 'visible' }}
-          onClick={() => setAboutExpanded(true)}
+          onClick={onToggleAbout}
           aria-expanded={aboutExpanded}
-          aria-label="Expand full cocktail story and tasting notes"
+          aria-label={`Read origin story for ${cocktail.name}`}
         >
-          <span className="about-heading">ABOUT</span>
-          <div className="about-fading-preview">
-            <p className="about-copy">{cocktail.about}</p>
-            <p className="about-lore-preview">{cocktail.lore}</p>
+          <div className="about-trigger-header">
+            <div className="about-kicker-group">
+              <span className="about-heading">ABOUT</span>
+              <span className="about-kicker-dot" aria-hidden="true">·</span>
+              <span className="about-origin-inline">{cocktail.origin}</span>
+            </div>
+            <span className="about-story-cue">
+              <span>Story</span>
+              <ChevronUp size={12} strokeWidth={2.3} />
+            </span>
           </div>
+          <p className="about-copy">{cocktail.about}</p>
         </button>
 
         {aboutExpanded && (
@@ -30,10 +40,10 @@ export default function SpecsAndVibes({ cocktail }) {
             className="about-expanded-upward"
             role="region"
             aria-label={`About ${cocktail.name}`}
-            onClick={() => setAboutExpanded(false)}
+            onClick={onToggleAbout}
           >
             <div className="about-expanded-header">
-              <span className="about-heading">ABOUT</span>
+              <span className="about-heading">ORIGIN & NOTES</span>
               <div className="about-expanded-meta">
                 <span className="origin-pill">
                   <MapPin size={10} />
@@ -49,14 +59,18 @@ export default function SpecsAndVibes({ cocktail }) {
       </div>
 
       {/* Bottom Specs + Slim Vibes Anchor */}
-      <div className="bottom-specs-block">
+      <div className="bottom-specs-block" onClick={(e) => e.stopPropagation()}>
         {showMethodInfo && (
           <div
             className="method-floating-popover"
             role="note"
-            onClick={() => setShowMethodInfo(false)}
+            onClick={onToggleMethod}
           >
-            <strong>{cocktail.specs.method}:</strong> {cocktail.specs.methodDetail}
+            <div className="method-popover-header">
+              <span>{cocktail.specs.method} Technique</span>
+              <ChevronDown size={13} />
+            </div>
+            <p>{cocktail.specs.methodDetail}</p>
           </div>
         )}
 
@@ -70,14 +84,14 @@ export default function SpecsAndVibes({ cocktail }) {
           <button
             id="method-info-card"
             type="button"
-            className="spec-card interactive"
-            onClick={() => setShowMethodInfo((prev) => !prev)}
+            className={`spec-card interactive ${showMethodInfo ? 'active-spec' : ''}`}
+            onClick={onToggleMethod}
             aria-expanded={showMethodInfo}
           >
             <span className="spec-label">Method</span>
             <span className="spec-value">
               {cocktail.specs.method}
-              <Info size={13} className="spec-info-icon" />
+              <Info size={12.5} className="spec-info-icon" />
             </span>
           </button>
 
@@ -87,7 +101,7 @@ export default function SpecsAndVibes({ cocktail }) {
           </div>
         </section>
 
-        {/* Row 2: Ultra-Thin Vibe Meters (clean labels + thin level bar only) */}
+        {/* Row 2: Ultra-Thin Vibe Meters */}
         <section className="vibes-slim-row" aria-label="Cocktail vibe profile">
           {cocktail.vibes.map((vibe) => (
             <div key={vibe.label} className="vibe-slim-item">
